@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cfd2pod-gpu-lbm"
+version = "0.1.0"
+description = "A GPU lattice Boltzmann benchmark for two-dimensional cylinder flow"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.10,<3.14"
+dependencies = ["numpy>=1.26,<2.4"]
+
+[project.urls]
+Repository = "https://github.com/syzhaoln-stack/cfd2pod-gpu-lbm"
+
+[project.optional-dependencies]
+cuda12 = [
+    "cupy-cuda12x==13.6.0",
+    "nvidia-cuda-runtime-cu12==12.6.77; sys_platform == 'win32'",
+    "nvidia-cuda-nvrtc-cu12==12.6.85; sys_platform == 'win32'",
+]
+
+[tool.setuptools]
+packages = ["cfd2pod_lbm"]

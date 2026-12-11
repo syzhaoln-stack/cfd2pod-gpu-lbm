@@ -1,0 +1,14 @@
+name: Verify cylinder traces
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check-traces:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - run: python -m cfd2pod_lbm.validation --input examples/traces --re 20 40 100 200
