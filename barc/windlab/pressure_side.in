@@ -1,0 +1,21 @@
+    /* 2D far-field pressure plane. At the first/last row take velocity
+       and pre-collision residual from the adjacent interior row, and impose
+       rho=1. The two end columns retain their streamwise boundary rule.
+       This approximates an open boundary, not an exact traction operator. */
+    if ((y==0 || y==ny-1) && x>0 && x<nx-1) {
+        const wide inside=(wide)(y==0?1:ny-2)*nx+x;
+        real dr_side=0, sx=0, sy=0;
+        WDATA
+        UNROLL
+        for(int l=0;l<Q;++l){
+            g[l]=a[(wide)l*n+inside-cx[l]-cy[l]*nx];
+            dr_side+=g[l]; sx+=g[l]*cx[l]; sy+=g[l]*cy[l];
+        }
+        const real un=sx/(1+dr_side), vn=sy/(1+dr_side);
+        const real u2=S(1.5)*(un*un+vn*vn);
+        UNROLL
+        for(int l=0;l<Q;++l){
+            real cu=un*cx[l]+vn*cy[l];
+            g[l]-=w[l]*dr_side*(1+cu*(3+S(4.5)*cu)-u2);
+        }
+    }

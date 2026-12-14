@@ -1,0 +1,266 @@
+/* WindLab, C99 and CUDA common numerical path. Populations store f_i - w_i.
+   Directions, constants and options are injected at compile time. */
+#ifdef __CUDACC__
+# define INLINE __device__ __forceinline__
+# define UNROLL _Pragma("unroll")
+# define RESTRICT __restrict__
+# define ROOT(a) sqrt(a)
+#else
+# if defined(_WIN32)
+#  define EXPORT __declspec(dllexport)
+# else
+#  define EXPORT __attribute__((visibility("default")))
+# endif
+# if defined(__TINYC__)
+#  include <math.h>
+#  define ROOT(a) sqrt(a)
+#  define RESTRICT
+#  define INLINE static inline
+#  define UNROLL
+# else
+#  define ROOT(a) @ROOT@(a)
+#  define RESTRICT __restrict__
+#  define INLINE static inline __attribute__((always_inline))
+#  if defined(__clang__)
+#   define UNROLL _Pragma("clang loop unroll(full)")
+#  else
+#   define UNROLL
+#  endif
+# endif
+#endif
+typedef @type@ real;
+typedef long long wide;
+#define Q @Q@
+#define DIM @D@
+#define S(a) ((real)(a))
+#define QDATA const int cx[Q]=@cx@,cy[Q]=@cy@,cz[Q]=@cz@;
+#define ODATA const int opp[Q]=@opp@;
+#define WDATA const real w[Q]=@weights@;
+#define MODEL @model@
+#define LES @les@
+#define XOPEN @open@
+#define YM @ym@
+#define ZW @zw@
+#define CHARACTERISTIC @characteristic@
+#define SPONGE @sponge@
+#define FORCE @force@
+#define SOURCE @source@
+#define TWO S(2)
+#define ONETHIRD S(0.33333333333333333333)
+#define HALF S(0.5)
+
+/* Fully local collision. Exact velocity increment is applied AFTER measuring
+   non-equilibrium stress. No density clipping, velocity limiter or tau floor. */
+INLINE void collide(real * RESTRICT g, real * RESTRICT b, wide i, wide n,
+                    real tau0,real cs,real magic,real du@SPPARAM@) {
+    QDATA WDATA ODATA
+    real d=0,jx=0,jy=0,jz=0;
+    UNROLL
+    for(int l=0;l<Q;++l){
+        d+=g[l];jx+=cx[l]*g[l];jy+=cy[l]*g[l];jz+=cz[l]*g[l];
+    }
+    real rho=1+d, ir=1/rho;
+    real u=jx*ir,v=jy*ir,h=jz*ir;
+    real tau=tau0;
+#if MODEL==0 || LES
+    /* Pi_neq = sum cc (f-w) - dr/3 I - rho uu. */
+    real a=-ONETHIRD*d-jx*u, e=-ONETHIRD*d-jy*v, k=-ONETHIRD*d-jz*h;
+    real xy=-jx*v,xz=-jx*h,yz=-jy*h;
+    UNROLL
+    for(int l=1;l<Q;++l){
+        a+=cx[l]*cx[l]*g[l];e+=cy[l]*cy[l]*g[l];xy+=cx[l]*cy[l]*g[l];
+        k+=cz[l]*cz[l]*g[l];xz+=cx[l]*cz[l]*g[l];yz+=cy[l]*cz[l]*g[l];
+    }
+#if DIM==2
+    k=0;xz=0;yz=0;
+#endif
+#if LES
+    real norm=ROOT(a*a+e*e+k*k+TWO*(xy*xy+xz*xz+yz*yz));
+    tau=HALF*(tau+ROOT(tau*tau+S(25.45584412271571)*cs*cs*norm*ir));
+#endif
+#endif
+#if SPONGE
+    /* 'cs' has not been repurposed. Sponge strength is passed separately. */
+    tau+=strength*(S(1.35)-tau);
+#endif
+    real keep=1-1/tau;
+#if MODEL==2
+    real odd=1-1/(HALF+magic/(tau-HALF));
+#endif
+#if !SOURCE
+    du=0;
+#endif
+    real u1=u+du;
+    real v2=S(1.5)*(u1*u1+v*v+h*h);
+#if MODEL!=0
+    real p2=S(1.5)*(u*u+v*v+h*h);
+#endif
+    UNROLL
+    for(int l=0;l<Q;++l){
+        real c=cx[l]*u1+cy[l]*v+cz[l]*h;
+        real geq=w[l]*(d+rho*((S(3)+S(4.5)*c)*c-v2));
+#if MODEL==0
+        real stress=(cx[l]*cx[l]-ONETHIRD)*a+(cy[l]*cy[l]-ONETHIRD)*e+
+          (cz[l]*cz[l]-ONETHIRD)*k+TWO*(cx[l]*cy[l]*xy+cx[l]*cz[l]*xz+cy[l]*cz[l]*yz);
+        b[(wide)l*n+i]=geq+(w[l]*S(4.5))*keep*stress;
+#else
+        real c0=cx[l]*u+cy[l]*v+cz[l]*h;
+#if MODEL==1
+        real ne=g[l]-w[l]*(d+rho*((S(3)+S(4.5)*c0)*c0-p2));
+        b[(wide)l*n+i]=geq+keep*ne;
+#else
+        real even_ne=HALF*(g[l]+g[opp[l]])-w[l]*(d+rho*(S(4.5)*c0*c0-p2));
+        real odd_ne=HALF*(g[l]-g[opp[l]])-w[l]*(S(3)*rho*c0);
+        b[(wide)l*n+i]=geq+keep*even_ne+odd*odd_ne;
+#endif
+#endif
+    }
+}
+
+INLINE real sp(int x,int nx,real width){
+#if SPONGE
+    if(nx-1-x < width) {
+        real t=1-(nx-1-x)/width;return t*t*(3-2*t);
+    }
+#endif
+    return 0;
+}
+INLINE int cycle(int x,int nx){ return (x<0?x+nx:(x>=nx?x-nx:x)); }
+/* Normalised shape for a spatial inlet. A zero mode gives a flat profile. */
+INLINE real inlet(int y,int z,int ny,int nz,int mode,real mean){
+    if(!mode)return mean;
+    real t=(y+HALF)/ny;
+    real val=6*mean*t*(1-t);
+    if(mode==2){t=(z+HALF)/nz;val*=6*t*(1-t);}
+    return val;
+}
+INLINE void regular(const real * RESTRICT a,real * RESTRICT b,wide i,wide n,
+                    int nx,int zm,int zp,real tau,real cs,real magic,real du,real strength){
+    QDATA
+    real g[Q];
+    UNROLL
+    for(int l=0;l<Q;++l){
+        int dz=cz[l]==1?zm:(cz[l]==-1?zp:0);
+        g[l]=a[(wide)l*n+i-cx[l]-cy[l]*nx+dz];
+    }
+    collide(g,b,i,n,tau,cs,magic,du@SPARG@);
+}
+
+INLINE void edge(const real * RESTRICT a,real * RESTRICT b,
+                  const float * RESTRICT cut, real * RESTRICT impulse, int r,
+                  int nx,int ny,int nz,int nw, int x,int y,int z,wide i,wide n,
+                  real u0,real du,real tau,real cs,real magic,real sponge,int profile){
+    QDATA ODATA
+    const int mirror[Q]=@mirror@,p[Q]=@planar@;
+    real g[Q];
+    UNROLL
+    for(int l=0;l<Q;++l){
+        int j=x-cx[l],v=y-cy[l],k=z-cz[l],m=l;
+        int ywall=(unsigned)v>=(unsigned)ny, zwall=(unsigned)k>=(unsigned)nz;
+        real dist=r<0?S(0):(real)cut[9*r+p[l]];
+        real out=a[(wide)opp[l]*n+i];
+        if( (ZW && zwall) || (YM==2 && ywall) ){
+            g[l]=out;
+#if FORCE
+            if(dist>0)impulse[((wide)z*nw+r)*Q+l]=0;
+#endif
+        }else if(dist>0){
+            if(dist<HALF){
+                int k2=cycle(z+cz[l],nz);
+                wide behind=(wide)opp[l]*n+i+cx[l]+cy[l]*nx+(k2-z)*(nx*ny);
+                if (ZW && (unsigned)(z+cz[l])>=(unsigned)nz)g[l]=out;
+                else g[l]=2*dist*out+(1-2*dist)*a[behind];
+            } else {
+                g[l]=(out+(2*dist-1)*a[(wide)l*n+i])/(2*dist);
+            }
+#if FORCE
+            impulse[((wide)z*nw+r)*Q+l]=out+g[l];
+#endif
+        } else {
+            if(YM==1 && ywall){v=y;m=mirror[l];}
+            if(YM==0)v=cycle(v,ny);
+            if(!ZW)k=cycle(k,nz);
+            if(!XOPEN)j=cycle(j,nx);
+            g[l]=(unsigned)j>=(unsigned)nx?S(0):a[(wide)m*n+((wide)k*ny+v)*nx+j];
+        }
+    }
+#if XOPEN
+    if(x==0 || x==nx-1){
+        const int side=x==0 ? 1:-1;
+        real known=0,ty=0,tz=0;
+        UNROLL
+        for(int l=0;l<Q;++l){
+            if(cx[l]==0){ known+=g[l]; ty+=cy[l]*g[l];tz+=cz[l]*g[l]; }
+            if(cx[l]==-side)known+=2*g[l];
+        }
+        real target=inlet(y,z,ny,nz,profile,u0);
+        real jx=side==1 ? target*(1+known)/(1-target):known;
+#if CHARACTERISTIC
+        if(side==-1)jx-=(jx-target)/(1+target+S(0.5773502691896258));
+#endif
+        UNROLL
+        for(int l=0;l<Q;++l){
+            if(cx[l]==side){
+                real coef=(cy[l]==0 && cz[l]==0) ? ((DIM==2?2:1)*ONETHIRD) : S(0.16666666666666667);
+                g[l]=g[opp[l]]+side*coef*jx-HALF*(cy[l]*ty+cz[l]*tz);
+            }
+        }
+    }
+#endif
+    real strength=sp(x,nx,sponge);
+    collide(g,b,i,n,tau,cs,magic,du@SPARG@);
+}
+#define ARGUMENTS const int * RESTRICT ids, const float * RESTRICT cut,real * RESTRICT impulse,\
+    int nx,int ny,int nz,int nw,real tau,real cs,real magic,real sponge,int profile
+#ifdef __CUDACC__
+extern "C" __global__ void advance(const real* __restrict__ a,real* __restrict__ b,ARGUMENTS,
+                                     const real *sched,int st) {
+    int plane=nx*ny;
+    wide i=(wide)blockDim.x*blockIdx.x+threadIdx.x,n=(wide)plane*nz;
+    if(i>=n)return;
+    int z=(int)(i/plane),p=(int)(i-(wide)z*plane),y=p/nx,x=p-y*nx,r=ids[p];
+    if(r==-2)return;
+    real du=sched[2*st+1];
+    if(r<0 && x>0 && y>0 && x<nx-1 && y<ny-1 && (!ZW || (z>0 && z<nz-1))){
+        int zm=(z==0?nz-1:-1)*plane,zp=(z==nz-1?1-nz:1)*plane;
+        regular(a,b,i,n,nx,zm,zp,tau,cs,magic,du,sp(x,nx,sponge));
+    }else{
+        edge(a,b,cut,impulse,r,nx,ny,nz,nw,x,y,z,i,n,sched[2*st],du,tau,cs,magic,sponge,profile);
+    }
+}
+#else
+EXPORT void advance(real *a,real *b,ARGUMENTS,const real *sched,int steps,const int *runs,int count,int first,int last) {
+    int plane=nx*ny;
+    wide n=(wide)plane*nz;
+    for(int t=0;t<steps;++t){
+        real u0=sched[2*t],du=sched[2*t+1];
+        for(int s=first;s<last;){
+            int z=s/count;
+            int zm=(z==0?nz-1:-1)*plane,zp=(z==nz-1?1-nz:1)*plane;
+            int stop=(z+1)*count;
+            if(stop>last)stop=last;
+            for(;s<stop;s++){
+                int line=2*(s-z*count),p=runs[line],len=runs[line+1];
+                wide j=(wide)z*plane+p;
+                int y=p/nx,x=p-y*nx;
+                if(len>0 && (!ZW || (z>0 && z<nz-1))){
+#if defined(__clang__)
+                    #pragma clang loop vectorize(enable) interleave_count(1)
+#endif
+                    for(int k=0;k<len;k++){
+                        regular(a,b,j+k,n,nx,zm,zp,tau,cs,magic,du,sp(x+k,nx,sponge));
+                    }
+                }else{
+                    if(len<0)len=-len;
+                    for(int k=0;k<len;k++){
+                        int r=ids[p+k];
+                        if(r!=-2)edge(a,b,cut,impulse,r,nx,ny,nz,nw,x+k,y,z,j+k,n,
+                                        u0,du,tau,cs,magic,sponge,profile);
+                    }
+                }
+            }
+        }
+        real *tmp=a;a=b;b=tmp;
+    }
+}
+#endif

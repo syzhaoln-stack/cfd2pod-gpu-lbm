@@ -1,0 +1,18 @@
+        /* Convective velocity outflow: first-order backward derivative in
+           time and x. The inward neighbour g has already been pulled here.
+           Before the common uniform increment the velocity obeys
+           (u_b^new-u_b^old) + U*(u_b^new-u_in^new) = 0.
+           Density is copied from the adjacent fluid cell, not set to zero. */
+        if(!in){
+            real dprev=0,mx=0,my=0,mz=0;
+            UNROLL
+            for(int l=0;l<Q;l++){
+                real prev=a[(wide)l*n+i];
+                dprev+=prev;mx+=prev*cx[l];my+=prev*cy[l];mz+=prev*cz[l];
+            }
+            const real tprev=1/(1+dprev),ratio=1/(1+target);
+            ub=(mx*tprev+target*u)*ratio;
+            vb=(my*tprev+target*v)*ratio;
+            wb=(mz*tprev+target*w0)*ratio;
+            db=di;
+        }

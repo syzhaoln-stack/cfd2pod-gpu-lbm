@@ -1,0 +1,33 @@
+{
+  "steady": [
+    80,
+    300
+  ],
+  "sampling": 0.1,
+  "units": "D, U_inf, D/U_inf",
+  "definition": "D for drag and lift, D^2 for moment, means and population standard deviations, Hann lift power peak in St_D=0.04-0.30",
+  "comparator": "Ohya et al. JFM (1992), Table 1, d/h=5",
+  "doi": "10.1017/S0022112092001472",
+  "target": {
+    "CD": 1.04,
+    "St": 0.117,
+    "CLmean": 0,
+    "CLrms": null
+  },
+  "complete": [
+    "M2_closed",
+    "M3_closed",
+    "M4_closed",
+    "M3_design32",
+    "M3_pass",
+    "M3_u030",
+    "M3_u020",
+    "M3_stretch",
+    "M3_wider",
+    "M3_spread"
+  ],
+  "incomplete": {
+    "M3_reflux": "guard"
+  },
+  "classification": "diagnostics only; matched statistics and grid changes are not proof of convergence"
+}

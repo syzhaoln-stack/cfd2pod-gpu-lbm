@@ -1,0 +1,9 @@
+*.py text eol=lf
+*.in text eol=lf
+data/*.csv text eol=lf
+traces/*.csv -text
+windlab/compact.py whitespace=-blank-at-eof
+*.json text eol=lf
+*.png binary
+*.mp4 binary
+*.pdf binary

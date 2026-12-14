@@ -1,0 +1,75 @@
+/* Optional directional fourth-difference filter on j, leaving density and all
+   raw second moments unchanged. A pass changes j_a only along axis a.
+   Applies only between substeps. Zero flux at blocked links.
+   Arrays are separate so that all updates use one time level. */
+INLINE void wl_gather(const real * RESTRICT a,real* RESTRICT tmp,int i,wide n){
+    QDATA
+    real j=0,k=0,l=0;
+    UNROLL
+    for(int q=1;q<Q;q++){
+        real v=a[q*n+i];
+        j+=cx[q]*v;k+=cy[q]*v;l+=cz[q]*v;
+    }
+    tmp[i]=j;tmp[i+n]=k;
+#if DIM==3
+    tmp[i+2*n]=l;
+#endif
+}
+/* Return -1 for an impermeable endpoint or a fixed inlet/outlet plane. */
+INLINE int wl_nb(int idx,int axis,int sign,int nx,int ny,int nz,const int *ids){
+    int plane=nx*ny;
+    int z=idx/plane,p=idx-z*plane,y=p/nx,x=p-y*nx;
+    if(axis==0){
+        x+=sign;
+        if(XOPEN && (x<=0 || x>=nx-1))return -1;
+        x=cycle(x,nx);
+    }else if(axis==1){
+        y+=sign;
+        if(YM!=0 && (y<0 || y>=ny))return -1;
+        y=cycle(y,ny);
+    }else{
+        z+=sign;
+        if(ZW && (z<0 || z>=nz))return -1;
+        z=cycle(z,nz);
+    }
+    p=y*nx+x;
+    if(ids[p]==-2)return -1;
+    return z*plane+p;
+}
+INLINE real wl_high(const real * RESTRICT j,int i,int axis,int nx,int ny,int nz,const int *ids){
+    const int r=wl_nb(i,axis,1,nx,ny,nz,ids),l=wl_nb(i,axis,-1,nx,ny,nz,ids);
+    int rr=r<0?l:wl_nb(r,axis,1,nx,ny,nz,ids);
+    int ll=l<0?r:wl_nb(l,axis,-1,nx,ny,nz,ids);
+    int a=l<0?i:l,b=r<0?i:r;
+    return (j[ll<0?a:ll]-j[a])+(j[rr<0?b:rr]-j[b])+3*((j[i]-j[a])+(j[i]-j[b]));
+}
+INLINE void wl_filter(real * RESTRICT a,const real * RESTRICT tmp,const int* ids,
+                      int nx,int ny,int nz,int i,wide n,real scale){
+    QDATA WDATA
+    if(ids[i%(nx*ny)]==-2 || (XOPEN && (i%nx==0 || i%nx==nx-1)))return;
+    real x=wl_high(tmp,i,0,nx,ny,nz,ids);
+    real y=wl_high(tmp+n,i,1,nx,ny,nz,ids);
+    real z=0;
+#if DIM==3
+    z=wl_high(tmp+2*n,i,2,nx,ny,nz,ids);
+#endif
+    UNROLL
+    for(int q=1;q<Q;q++)a[q*n+i]-=scale*w[q]*(cx[q]*x+cy[q]*y+cz[q]*z);
+}
+#ifdef __CUDACC__
+extern "C" __global__ void gather_j(const real* a,real* temp,int n){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i<n)wl_gather(a,temp,i,n);
+}
+extern "C" __global__ void filter_j(real* a,const real* tmp,const int* ids,int nx,int ny,int nz,real beta){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    int n=nx*ny*nz;
+    if(i<n)wl_filter(a,tmp,ids,nx,ny,nz,i,n,beta*S(0.1875));
+}
+#else
+EXPORT void filter_j(real* a,real *tmp,const int* ids,int nx,int ny,int nz,real beta){
+    int n=nx*ny*nz;
+    for(int i=0;i<n;++i)wl_gather(a,tmp,i,n);
+    for(int i=0;i<n;++i)wl_filter(a,tmp,ids,nx,ny,nz,i,n,beta*S(0.1875));
+}
+#endif

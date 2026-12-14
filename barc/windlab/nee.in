@@ -1,0 +1,43 @@
+#if XOPEN
+    if(x==0 || x==nx-1) {
+        /* Non-equilibrium extrapolation following Guo, Zheng and Shi (2002).
+           Construct the interior PRE-collision state by pulling from the old
+           lattice. No read from another thread's newly written distribution.
+           Require an unobstructed two-cell entrance and exit strip. */
+        const int in=(x==0),side=in?1:-1;
+        wide pi=i+side;
+        real di=0,jx=0,jy=0,jz=0;
+        UNROLL
+        for(int l=0;l<Q;l++){
+            int v=y-cy[l],k=z-cz[l],m=l;
+            const int ywall=(unsigned)v>=(unsigned)ny, zwall=(unsigned)k>=(unsigned)nz;
+            if((ZW&&zwall)||(YM==2&&ywall)) g[l]=a[(wide)opp[l]*n+pi];
+            else {
+                if(YM==1&&ywall){v=y;m=mirror[l];}
+                if(!YM)v=cycle(v,ny);
+                if(!ZW)k=cycle(k,nz);
+                g[l]=a[(wide)m*n+((wide)k*ny+v)*nx+x+side-cx[l]];
+            }
+            di+=g[l];jx+=g[l]*cx[l];jy+=g[l]*cy[l];jz+=g[l]*cz[l];
+        }
+        real inv=1/(1+di);
+        real u=jx*inv,v=jy*inv,w0=jz*inv;
+        real target=inlet(y,z,ny,nz,profile,u0);
+        real db=in?di:0,ub=in?target:u,vb=in?0:v,wb=in?0:w0;
+#if CHARACTERISTIC
+        /* Linear acoustic invariants. Optional variant, not the pressure condition. */
+        if(!in){db=HALF*(di+S(1.7320508075688772)*(u-target));ub=target+db*S(0.5773502691896258);}
+#endif
+        real s0=S(1.5)*(u*u+v*v+w0*w0);
+        real sb=S(1.5)*(ub*ub+vb*vb+wb*wb);
+        WDATA
+        UNROLL
+        for(int l=0;l<Q;l++){
+            real ci=cx[l]*u+cy[l]*v+cz[l]*w0;
+            real cb=cx[l]*ub+cy[l]*vb+cz[l]*wb;
+            real ei=di+(1+di)*((S(3)+S(4.5)*ci)*ci-s0);
+            real eb=db+(1+db)*((S(3)+S(4.5)*cb)*cb-sb);
+            g[l]+=w[l]*(eb-ei);
+        }
+    }
+#endif

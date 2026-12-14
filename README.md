@@ -1,4 +1,14 @@
-# CFD2POD GPU-LBM · 圆柱绕流基准
+# CFD2POD GPU-LBM · 圆柱与矩形柱绕流
+
+## 5∶1 锐角矩形柱，Re_D = 1,000
+
+新增 [BARC 复算入口](barc/README.md) · [六页简报](barc/reports/brief.pdf) · [网格与涡量视频](barc/figures/GridCompare.mp4) · [统计结果](barc/data/results.csv)。
+
+十组二维多级 RR3-LBM 主算例、两条连续续算与两条同场分叉均由 CPU 计算。近体格距从 D/24 细化到 D/48 后，首段平均阻力降低 6.43%，阻力标准差增加 15.18%。尖角处理和取样时段均有显著影响，当前未通过网格无关性验证。进入 `barc` 后可用 `python verify.py` 独立复算时程。
+
+![BARC 网格、涡量及三分力对照](barc/figures/GridCompare300_small.png)
+
+## 圆柱绕流基准 v0.1.0
 
 [Open in Colab](https://colab.research.google.com/github/syzhaoln-stack/cfd2pod-gpu-lbm/blob/v0.1.0/cylinder_colab.ipynb) · [Download v0.1.0](https://github.com/syzhaoln-stack/cfd2pod-gpu-lbm/archive/refs/tags/v0.1.0.zip) · [MIT License](LICENSE)
 

@@ -1,0 +1,23 @@
+/* Third-order recursive reconstruction restricted to the independent aab
+   moments. The discrete H3 dual on D3Q19 couples aab and ccb. Its product
+   with the weights reduces to -1/2 on axes and +1/4 on diagonals.
+   The first suffix occurs twice; suffix b is the odd direction.
+   Equilibrium uses the incremented velocity. The viscous correction uses
+   the pre-increment velocity, as for an exact equilibrium difference. */
+    real m_xxy=rho*u1*u1*v+keep*(TWO*u*xy+v*a);
+    real m_yyx=rho*v*v*u1+keep*(TWO*v*xy+u*e);
+#if DIM==3
+    real m_xxz=rho*u1*u1*h+keep*(TWO*u*xz+h*a);
+    real m_zzx=rho*h*h*u1+keep*(TWO*h*xz+u*k);
+    real m_yyz=rho*v*v*h+keep*(TWO*v*yz+h*e);
+    real m_zzy=rho*h*h*v+keep*(TWO*h*yz+v*k);
+#else
+    const real m_xxz=0,m_zzx=0,m_yyz=0,m_zzy=0;
+#endif
+/* OUTPUT */
+        /* P_abc with three different directions is absent on both stencils. */
+        real third=0;
+        if(cx[l])third+=cx[l]*(cy[l]?S(0.25)*m_yyx:(cz[l]?S(0.25)*m_zzx:-HALF*(m_yyx+m_zzx)));
+        if(cy[l])third+=cy[l]*(cx[l]?S(0.25)*m_xxy:(cz[l]?S(0.25)*m_zzy:-HALF*(m_xxy+m_zzy)));
+        if(cz[l])third+=cz[l]*(cx[l]?S(0.25)*m_xxz:(cy[l]?S(0.25)*m_yyz:-HALF*(m_xxz+m_yyz)));
+        b[(wide)l*n+i]=geq+(w[l]*S(4.5))*keep*stress+third;

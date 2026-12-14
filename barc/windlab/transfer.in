@@ -1,0 +1,44 @@
+/* Cell-centred two-level transfer, shifted post-collision distributions.
+   Interpolate conservative populations in space/time, then rescale only the
+   non-equilibrium residual. The level pair must stay clear of tau=1. */
+INLINE void wl_rebuild(const real* RESTRICT a, const real* RESTRICT b, real* RESTRICT target,
+         const int* RESTRICT destination,const int* RESTRICT origin,const real* RESTRICT weight,
+         wide from_n,wide to_n,int width,int row,real alpha,real factor) {
+    QDATA WDATA
+    real pop[Q],d=0,jx=0,jy=0,jz=0;
+    UNROLL
+    for(int l=0;l<Q;l++){
+        real g=0;
+        for(int k=0;k<width;k++){
+            int v=row*width+k;
+            wide idx=from_n*l+origin[v];
+            real z=a[idx];
+            if(alpha>0)z+=alpha*(b[idx]-z);
+            g+=weight[v]*z;
+        }
+        pop[l]=g;
+        d+=g;jx+=cx[l]*g;jy+=cy[l]*g;jz+=cz[l]*g;
+    }
+    real rho=1+d,u=jx/rho,v=jy/rho,h=jz/rho;
+    real vv=S(1.5)*(u*u+v*v+h*h);
+    UNROLL
+    for(int l=0;l<Q;l++){
+        real c=cx[l]*u+cy[l]*v+cz[l]*h;
+        real eq=w[l]*(d+rho*(c*(3+S(4.5)*c)-vv));
+        target[l*to_n+destination[row]]=eq+factor*(pop[l]-eq);
+    }
+}
+#ifdef __CUDACC__
+extern "C" __global__
+#else
+EXPORT
+#endif
+void wl_transfer(const real* a,const real* b,real* target,const int* destination,
+          const int* origin,const real* weights,int from_n,int to_n,int width,int rows,real alpha,real factor){
+#ifdef __CUDACC__
+    int j=blockIdx.x*blockDim.x+threadIdx.x;
+    if(j<rows)wl_rebuild(a,b,target,destination,origin,weights,from_n,to_n,width,j,alpha,factor);
+#else
+    for(int j=0;j<rows;j++)wl_rebuild(a,b,target,destination,origin,weights,from_n,to_n,width,j,alpha,factor);
+#endif
+}

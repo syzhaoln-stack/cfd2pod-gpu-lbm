@@ -1,0 +1,19 @@
+    /* Horizontal far field. The incoming directions were specularly filled,
+       so the local mass is determined before imposing the velocity. Shift the
+       equilibrium moments to the target and preserve second-order residuals.
+       On the four corners this velocity overrides the x-plane momentum. */
+    if(y==0 || y==ny-1){
+        real db=0,px=0,py=0,pz=0;
+        UNROLL
+        for(int l=0;l<Q;l++){
+            db+=g[l];px+=g[l]*cx[l];py+=g[l]*cy[l];pz+=g[l]*cz[l];
+        }
+        const real rho=1+db, ub=px/rho,vb=py/rho,wb=pz/rho;
+        const real diff=S(1.5)*(ub*ub+vb*vb+wb*wb-u0*u0);
+        WDATA
+        UNROLL
+        for(int l=0;l<Q;l++){
+            real oldcu=ub*cx[l]+vb*cy[l]+wb*cz[l],newcu=u0*cx[l];
+            g[l]+=w[l]*rho*(diff+(newcu-oldcu)*(3+S(4.5)*(newcu+oldcu)));
+        }
+    }

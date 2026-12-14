@@ -1,0 +1,39 @@
+/* Optional CUDA path with no boundary work in the regular kernel.
+   For each fixed y,z row, consecutive x-lanes pull the same SoA population. */
+#ifdef __CUDACC__
+extern "C" __global__ void regular_grid(const real* __restrict__ a,real* __restrict__ b,ARGUMENTS,
+                                       const real *sched,int st){
+    int x=blockIdx.x*blockDim.x+threadIdx.x;
+    if(x==0 || x>=nx-1)return;
+    int y=(int)blockIdx.y+1, z=(int)blockIdx.z;
+    if(ZW && (z==0 || z==nz-1))return;
+    int p=y*nx+x;
+    if(ids[p]!=-1)return;
+    int plane=nx*ny;
+    wide n=(wide)plane*nz,i=(wide)z*plane+p;
+    int zm=(z==0?nz-1:-1)*plane,zp=(z==nz-1?1-nz:1)*plane;
+    regular(a,b,i,n,nx,zm,zp,tau,cs,magic,sched[2*st+1],sp(x,nx,sponge));
+}
+extern "C" __global__ void rim_grid(const real* __restrict__ a,real* __restrict__ b,ARGUMENTS,
+                                    const real *sched,int st,const int* rim,int nr){
+    int j=(int)blockIdx.x*blockDim.x+threadIdx.x;
+    int plane=nx*ny;
+    int inner=nr*(ZW?nz-2:nz);
+    int z,p;
+    if(j<inner){
+        int iz=j/nr;
+        z=iz+ZW;
+        p=rim[j-iz*nr];
+    }else{
+        if(!ZW || j-inner>=2*plane)return;
+        int side=(j-inner)>=plane;
+        z=side*(nz-1);
+        p=j-inner-side*plane;
+    }
+    int r=ids[p];
+    if(r==-2)return;
+    int y=p/nx,x=p-y*nx;
+    wide i=(wide)z*plane+p,n=(wide)plane*nz;
+    edge(a,b,cut,impulse,r,nx,ny,nz,nw,x,y,z,i,n,sched[2*st],sched[2*st+1],tau,cs,magic,sponge,profile);
+}
+#endif
