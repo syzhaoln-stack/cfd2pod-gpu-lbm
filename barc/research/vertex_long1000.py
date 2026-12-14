@@ -33,6 +33,15 @@ def run(n,budget,resume=False):
         assert old.geom['meta']['n_links']==new.geom['meta']['n_links']+8
         assert old.geom['meta']['fluid_to_fluid']==8 and new.geom['meta']['fluid_to_fluid']==0
     del ref_flow
+    # Derive the short reference from this run, not a pre-existing private file.
+    # Rechecking both control volumes before creating the branch avoids a partial directory.
+    from .corner1000 import one
+    one(name,80)
+    reference_record=read(OUT/'corners'/f'{name}_80.json')
+    if reference_record['summary']['sha256']!=sha:
+        raise ValueError('Corner reference is for a different t*=80 checkpoint')
+    ref=[r for r in reference_record['bins'] if r['treatment']=='pass']
+    if len(ref)!=10:raise ArithmeticError('Expected 10 reference bins for the switched branch')
     spec['original_kernel_hash']=s['kernel_hash']
     spec.update(start=80.,end=245.,settle=55.,primary=[135.,245.],source=name,sha=sha,source_sign=s['signature'],
         probe=[9.5,0.],intervention='identical populations, closed -> pass, no reseed',frame_interval=2.5,
@@ -49,8 +58,6 @@ def run(n,budget,resume=False):
                 f.a[...]=a['a'+str(i)];f.b.fill(0);f.imp.fill(0);f.step=int(a['steps'][i])
             assert h.leaf.step==round(80./c.dt)
         out.mkdir(parents=True,exist_ok=False);savejson(out/'spec.json',spec)
-    ref=[r for r in read(OUT/'corners'/f'{name}_80.json')['bins'] if r['treatment']=='pass']
-    assert len(ref)==10
     gap=round(.1/c.dt);end=round(245./c.dt)
     cmd=np.zeros((gap,2),dtype='f4');cmd[:,0]=c.ul
     clock=monotonic()
